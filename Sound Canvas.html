@@ -131,7 +131,8 @@ button.pill:hover{border-color:var(--c);filter:brightness(1.05)}
     <div class="take" id="takeBox">
       <div class="th"><b>Your take</b><span class="muted" id="tInfo"></span></div>
       <div class="row tnew">
-        <label>Bars<select id="tBars"><option>1</option><option>2</option><option selected>4</option><option>8</option><option>16</option></select></label>
+        <label>Mode<select id="tMode"><option value="free">Free (no click)</option><option value="click">With click</option></select></label>
+        <label>Bars<select id="tBars"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option></select></label>
         <button id="tRec" class="btn-p">Record</button><button id="tImp">Import audio file</button><input type="file" id="tFile" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" hidden>
         <span class="muted" id="tNote"></span>
       </div>
@@ -140,7 +141,7 @@ button.pill:hover{border-color:var(--c);filter:brightness(1.05)}
         <div class="row">
           <button data-nudge="-10" aria-label="Move start 10 ms earlier">◀ 10 ms</button><button data-nudge="10" aria-label="Move start 10 ms later">10 ms ▶</button><button id="tSnap">Snap to attack</button>
           <button class="play" data-play="take" data-lbl="Play take"></button>
-          <button id="tDetect" class="btn-p">Detect chords</button><button id="tTempo"></button>
+          <button id="tDetect" class="btn-p">Detect chords</button><button id="tTempo"></button><button id="tHalf" title="Halve the tempo">½ tempo</button><button id="tDbl" title="Double the tempo">2× tempo</button>
           <label class="ck2"><input type="checkbox" id="tUse"> Use in playback and export</label>
           <button id="tDel">Remove take</button>
         </div>
@@ -812,6 +813,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||
     case'sTxt':{const o=sunoOut();saveFile(slug()+'_suno.txt',`TITLE\n${o.title}\n\nSTYLE\n${o.style}\n\nEXCLUDE\n${o.exc}\n\nLYRICS\n${o.lyr}\n`);break;}
     case'tSnap':{const sec=secById(sel),t=sec.take;if(!t||!TK.has(t.id))break;const{raw,sr}=TK.get(t.id),v=D.snap(raw,sr,t.start,.25);if(v==null)toast('No clear attack near the first bar line');else takeEdit(x=>{x.start=v;});break;}
     case'tDetect':detectTake();break;
+    case'tHalf':case'tDbl':{const v=Math.max(40,Math.min(240,Math.round(b.id==='tHalf'?song.bpm/2:song.bpm*2)));stop();change(()=>{song.bpm=v;});toast('Tempo '+v+' BPM');break;}
     case'tTempo':{const sec=secById(sel),t=sec.take;if(!t||!TK.has(t.id))break;const{raw,sr}=TK.get(t.id),est=t.est||D.tempo(raw.subarray(Math.round(t.start*sr)),sr);stop();change(()=>{song.bpm=est;t.est=est;t.bpm=est;});toast('Tempo set to '+est+' BPM');break;}
     case'tDel':takeEdit((t,sec)=>{delete sec.take;});toast('Take removed. Undo brings it back.');break;
     case'xMp3':exportAudio('mp3');break;
@@ -879,33 +881,44 @@ function drawWave(){const sec=secById(sel),t=sec&&sec.take,cv=$('#tWave');if(!t|
   g.globalAlpha=1;}
 function renderTake(){const sec=secById(sel),box=$('#takeBox');if(!sec||sec.derived){box.hidden=true;return;}box.hidden=false;const t=sec.take,has=!!(t&&TK.has(t.id));
   const canRec=STANDALONE&&!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);$('#tRec').hidden=!canRec;
-  if(!recording)$('#tNote').textContent=canRec?'Records against the click with a one-bar count-in.':'Recording works in the standalone file (claude.ai pages cannot use the microphone). Importing works here.';
+  if(!recording)$('#tNote').textContent=canRec?($('#tMode').value==='free'?'Press Record, play, press Stop. Tempo and bars come from your playing.':'Records against the click with a one-bar count-in.'):'Recording works in the standalone file (claude.ai pages cannot use the microphone). Importing works here.';
   $('#tHas').hidden=!t;
   if(t){$('#tBars').value=String(Math.max(1,Math.round(t.beats/M().n)));const bars=t.beats/M().n;
-    $('#tInfo').textContent=!has?'The audio for this take is not stored in this browser.':`${t.kind==='rec'?'Recorded':'Imported'} · ${Math.round(bars*10)/10} bars`+(t.bpm&&t.bpm!==song.bpm?` · made at ${t.bpm} BPM, tempo is now ${song.bpm}`:'');
+    $('#tInfo').textContent=!has?'The audio for this take is not stored in this browser.':`${t.kind==='rec'?'Recorded with click':t.kind==='free'?'Recorded free':'Imported'} · ${Math.round(bars*10)/10} bars`+(t.kind!=='free'&&t.bpm&&t.bpm!==song.bpm?` · made at ${t.bpm} BPM, tempo is now ${song.bpm}`:'');
     $('#tUse').checked=!!t.use;$('#tTempo').textContent=t.est?`Use tempo ${t.est} BPM`:'Estimate tempo';['#tSnap','#tDetect','#tTempo'].forEach(q=>$(q).disabled=!has);
     requestAnimationFrame(drawWave);}
   else $('#tInfo').textContent='Record or import a riff; it replaces the synth for this section.';}
 let recording=null;
 async function recordTake(){const sec=secById(sel);if(recording){recording.abort=true;return;}stop();
-  const bars=+$('#tBars').value,m=M(),u=us(),gs=[];{let x=0;for(const v of m.g){gs.push(x);x+=v;}}
+  const free=$('#tMode').value==='free',bars=+$('#tBars').value,m=M(),u=us(),gs=[];{let x=0;for(const v of m.g){gs.push(x);x+=v;}}
   let ac,stream;try{ac=new AudioContext({latencyHint:'interactive'});await ac.resume();
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});}
   catch(e){if(ac)ac.close();toast('Could not open the input: '+(e.message||e.name));return;}
   const B=4096,src=ac.createMediaStreamSource(stream),sp=ac.createScriptProcessor(B,1,1),mute=ac.createGain(),chunks=[];let p0=null;mute.gain.value=0;
-  sp.onaudioprocess=e=>{if(p0===null)p0=e.playbackTime;chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));};src.connect(sp);sp.connect(mute).connect(ac.destination);
-  const T0=ac.currentTime+.4,ci=m.n*u,dur=ci+bars*m.n*u+1.5;
-  for(let k=0;k<(bars+1)*m.n;k++){const o=k%m.n,acc=o===0?2:gs.includes(o)?1:0,t=T0+k*u,os=ac.createOscillator(),gn=ac.createGain();os.frequency.value=[700,1000,1500][acc];
+  sp.onaudioprocess=e=>{if(p0===null)p0=e.playbackTime;if(!recording||!recording.stopping)chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));};src.connect(sp);sp.connect(mute).connect(ac.destination);
+  const T0=ac.currentTime+(free?.05:.4),ci=m.n*u,dur=free?120:ci+bars*m.n*u+1.5;
+  if(!free)for(let k=0;k<(bars+1)*m.n;k++){const o=k%m.n,acc=o===0?2:gs.includes(o)?1:0,t=T0+k*u,os=ac.createOscillator(),gn=ac.createGain();os.frequency.value=[700,1000,1500][acc];
     gn.gain.setValueAtTime(0,t);gn.gain.linearRampToValueAtTime([.18,.3,.45][acc],t+.002);gn.gain.exponentialRampToValueAtTime(.001,t+.05);os.connect(gn).connect(ac.destination);os.start(t);os.stop(t+.06);}
-  recording={abort:false};$('#tRec').textContent='Stop';$('#tRec').classList.add('on');
+  recording={abort:false,free};$('#tRec').textContent='Stop';$('#tRec').classList.add('on');
   await new Promise(res=>{const tick=()=>{const now=ac.currentTime-T0;if(recording.abort||now>dur)return res();
-    $('#tNote').textContent=now<ci?`Count-in ${Math.floor(now/u)+1} / ${m.n}`:`Recording bar ${Math.min(bars,Math.floor((now-ci)/(m.n*u))+1)} / ${bars}`;setTimeout(tick,60);};tick();});
-  const aborted=recording.abort;recording=null;$('#tRec').textContent='Record';$('#tRec').classList.remove('on');$('#tNote').textContent='';
+    $('#tNote').textContent=free?`Recording ${Math.floor(now/60)}:${String(Math.floor(now%60)).padStart(2,'0')}. Play your riff, then press Stop.`:now<ci?`Count-in ${Math.floor(now/u)+1} / ${m.n}`:`Recording bar ${Math.min(bars,Math.floor((now-ci)/(m.n*u))+1)} / ${bars}`;setTimeout(tick,60);};tick();});
+  const stopped=recording.abort;recording.stopping=true;recording=null;$('#tRec').textContent='Record';$('#tRec').classList.remove('on');$('#tNote').textContent='';
   sp.disconnect();src.disconnect();stream.getTracks().forEach(t=>t.stop());const sr=ac.sampleRate,lat=(ac.baseLatency||0)+(ac.outputLatency||0)+.01;await ac.close();
-  if(aborted||p0===null){toast('Recording stopped');return;}
+  if((!free&&stopped)||p0===null||!chunks.length){toast('Recording stopped');return;}
   let n=0;for(const c of chunks)n+=c.length;const raw=new Float32Array(n);let o=0;for(const c of chunks){raw.set(c,o);o+=c.length;}
-  const exp=(T0+ci)-(p0-B/sr)+lat,sn=D.snap(raw,sr,exp,.09);await storeTake(sec,raw,sr,sn==null?exp:sn,'rec');
+  if(free){await freeTake(sec,raw,sr);return;}
+  const exp=(T0+ci)-(p0-B/sr)+lat,sn=D.snap(raw,sr,exp,.3);await storeTake(sec,raw,sr,sn==null?exp:sn,'rec');
   toast(sn==null?'Take recorded. Check the bar lines and nudge if needed.':'Take recorded and lined up with your first attack.');}
+/* free take: the playing sets the tempo and the grid */
+async function freeTake(sec,raw,sr){const start=D.firstAttack(raw,sr);let pk=0;for(let i=0;i<raw.length;i+=4)pk=Math.max(pk,Math.abs(raw[i]));
+  if(pk<.003){toast('Nothing was heard. Check the input and its level.');return;}
+  let end=raw.length;const W=Math.round(sr*.05),thr=pk*.03;while(end>W){let m=0;for(let i=end-W;i<end;i++)m=Math.max(m,Math.abs(raw[i]));if(m>thr)break;end-=W;}
+  const est=D.tempo(raw.subarray(Math.round(start*sr),end),sr);const prevBpm=song.bpm;song.bpm=est;
+  const bs=M().n*60/est*4/M().d,len=Math.max(0,(end/sr-start)-.35),bars=Math.max(1,Math.min(16,Math.round(len/bs)||1));$('#tBars').value=String(bars);
+  song.bpm=prevBpm;undo.push(JSON.stringify(song));song.bpm=est;
+  const id=uid();try{await IDB.put(id,{raw,sr});}catch(e){toast('This browser could not store the audio; it will be lost on reload');}
+  TK.set(id,{raw,sr});const beats=bars*M().n;sec.take={id,sr,start,beats,gain:takeGain(raw,sr,start,beats*us()),use:true,kind:'free',est};save();render();
+  detectTake();toast(`Free take: ${bars} bar${bars>1?'s':''} at ${est} BPM. If the bar lines drift, fix the BPM and press Detect chords again.`);}
 async function importTake(f){const sec=secById(sel);$('#tNote').textContent='Reading '+f.name+'…';
   try{const ac=new (window.AudioContext||window.webkitAudioContext)(),ab=await ac.decodeAudioData(await f.arrayBuffer());ac.close();
     const n=ab.length,raw=new Float32Array(n);for(let c=0;c<ab.numberOfChannels;c++){const d=ab.getChannelData(c);for(let i=0;i<n;i++)raw[i]+=d[i]/ab.numberOfChannels;}
@@ -921,6 +934,8 @@ function detectTake(){const sec=secById(sel),t=sec&&sec.take;if(!t||!TK.has(t.id
   change(()=>{sec.tonic=k.tonic;sec.mode=k.mode;sec.chords=E.toRel(abs,k);selChord=-1;});toast(`Detected ${r.length} chord${r.length>1?'s':''}. Click a pill to fix any misread.`);}
 function takeEdit(fn){const sec=secById(sel);if(sec&&sec.take)change(()=>fn(sec.take,sec));}
 $('#tRec').addEventListener('click',recordTake);
+$('#tMode').addEventListener('change',()=>{try{localStorage.setItem('soundcanvas.recmode',$('#tMode').value);}catch(e){}renderTake();});
+try{const rm=localStorage.getItem('soundcanvas.recmode');if(rm)$('#tMode').value=rm;}catch(e){}
 $('#tImp').addEventListener('click',()=>$('#tFile').click());
 $('#tFile').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importTake(f);});
 $('#tBars').addEventListener('change',e=>takeEdit(t=>{t.beats=(+e.target.value)*M().n;}));
